@@ -1,9 +1,11 @@
-// Process scans behind terminal activity, ports and cwd. POSIX only: Linux
-// reads /proc (no fork, #246), macOS runs ps and lsof. Windows reports nothing.
+// Process scans behind terminal activity, ports and cwd. Linux reads /proc
+// (no fork, #246), macOS runs ps and lsof, Windows asks one long-lived reader
+// for the process table (`./procwin`) and reports no cwd or ports.
 
 import { execFile } from 'node:child_process'
 import type { TerminalActivity } from '../contract'
 import { getCwdProc, listeningPortsByPidProc, snapshotProcessTreeProc, type ProcTree } from './procfs'
+import { createWinProcessTable, type WinProcessTable } from './procwin'
 
 export type { ProcTree } from './procfs'
 
@@ -44,8 +46,11 @@ export function parsePsTable(stdout: string): ProcTree {
   return { nameByPid, childrenByPid }
 }
 
+/** The daemon's one Windows reader, started on the first scan. */
+let winTable: WinProcessTable | null = null
+
 export function snapshotProcessTree(): Promise<ProcTree> {
-  if (process.platform === 'win32') return Promise.resolve({ nameByPid: new Map(), childrenByPid: new Map() })
+  if (process.platform === 'win32') return (winTable ??= createWinProcessTable()).snapshot()
   return isLinux ? snapshotProcessTreeProc() : snapshotProcessTreePs()
 }
 
@@ -104,7 +109,8 @@ export function descendantsOf(pid: number, tree: ProcTree): number[] {
   return out
 }
 
-const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'tcsh', 'ksh', 'dash'])
+// Windows names come without `.exe` (`./procwin`).
+const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'tcsh', 'ksh', 'dash', 'cmd', 'powershell', 'pwsh'])
 
 /** A login shell's name starts with a dash (`-zsh`). */
 function isShellProcess(name: string): boolean {
@@ -178,7 +184,8 @@ export const systemScanner: ProcessScanner = {
   ports: listeningPorts,
 }
 
-/** macOS scans run ps and lsof; Linux reads /proc; Windows does nothing. */
+/** macOS scans run ps and lsof; Linux reads /proc; Windows asks a reader
+ *  that is already running. */
 const SCANS_SPAWN = process.platform !== 'linux' && process.platform !== 'win32'
 
 /** Counts the subprocesses a scanner's calls spawn (`spawnPs`, `spawnLsof`)
