@@ -18,6 +18,45 @@ describe('HeadlessScreen.read', () => {
 })
 
 describe('HeadlessScreen.capture', () => {
+  // The viewer's encoding is not public API; the core mouse service holds it.
+  const encodingOf = (term: Terminal): string =>
+    (term as unknown as { _core: { coreMouseService: { activeEncoding: string } } })._core.coreMouseService.activeEncoding
+
+  it('restores the SGR mouse encoding with the tracking mode in a view attached later', async () => {
+    const screen = new HeadlessScreen(80, 24, 100)
+    const viewer = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
+    const write = (data: string): Promise<void> => new Promise(resolve => viewer.write(data, resolve))
+    try {
+      // As Codex starts: any-motion tracking reported in SGR.
+      screen.write('\x1b[?1003h\x1b[?1006hprompt')
+      await screen.settled()
+      const capture = screen.capture()
+      await write(capture.screen + capture.pending.join(''))
+      expect(viewer.modes.mouseTrackingMode).toBe('any')
+      expect(encodingOf(viewer)).toBe('SGR')
+    } finally {
+      viewer.dispose()
+      screen.dispose()
+    }
+  })
+
+  it('drops the encoding once the program turns it off or resets', async () => {
+    const screen = new HeadlessScreen(80, 24, 100)
+    try {
+      screen.write('\x1b[?1000;1006h')
+      await screen.settled()
+      expect(screen.capture().screen).toContain('\x1b[?1006h')
+      screen.write('\x1b[?1006l')
+      await screen.settled()
+      expect(screen.capture().screen).not.toContain('\x1b[?1006h')
+      screen.write('\x1b[?1016h\x1bc')
+      await screen.settled()
+      expect(screen.capture().screen).not.toContain('\x1b[?1016h')
+    } finally {
+      screen.dispose()
+    }
+  })
+
   it.each([1, 2, 3, 4, 5, 6, 7])('disables mouse tracking in a view attached after byte %i of the reset', async (split) => {
     const screen = new HeadlessScreen(80, 40, 100)
     const viewer = new Terminal({ cols: 80, rows: 40, allowProposedApi: true })

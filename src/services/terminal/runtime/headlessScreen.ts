@@ -16,6 +16,12 @@ import { rowLinks } from './links'
 const PRIVATE_MODE_TAIL_LIMIT = 256
 const PRIVATE_MODE_PREFIX = /(?:\x1b(?:\[(?:\?[0-9;]*)?)?|\x9b(?:\?[0-9;]*)?)$/
 
+// The serializer restores which mouse events a program asked for (?1000h ..
+// ?1003h) but not how they are encoded. A view given ?1003h without ?1006h
+// sends X10 reports, which ConPTY splits into typed text. The screen tracks
+// the encoding and the capture restores it.
+const MOUSE_ENCODINGS = new Set([1006, 1016])
+
 interface ScreenCapture {
   /** The serialized screen: text, styles, modes and the alternate buffer. */
   screen: string
@@ -31,12 +37,28 @@ export class HeadlessScreen {
   private readonly queue: string[] = []
   private queuedChars = 0
   private modeTail = ''
+  /** The mouse encoding mode set (1006 SGR, 1016 SGR pixels), or 0. */
+  private mouseEncoding = 0
   private readonly drainWaiters: Array<() => void> = []
   private disposed = false
 
   constructor(cols: number, rows: number, scrollback: number) {
     this.term = new Terminal({ cols, rows, scrollback, allowProposedApi: true })
     this.term.loadAddon(this.serializer as never)
+    // Observers only: returning false lets xterm handle the sequence too.
+    const setModes = (params: (number | number[])[], on: boolean): boolean => {
+      for (const param of params) {
+        const mode = typeof param === 'number' ? param : param[0]
+        if (!MOUSE_ENCODINGS.has(mode)) continue
+        if (on) this.mouseEncoding = mode
+        else if (this.mouseEncoding === mode) this.mouseEncoding = 0
+      }
+      return false
+    }
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => setModes(params, true))
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => setModes(params, false))
+    // A full reset (RIS) clears it, as it clears the tracking mode.
+    this.term.parser.registerEscHandler({ final: 'c' }, () => { this.mouseEncoding = 0; return false })
   }
 
   get cols(): number { return this.term.cols }
@@ -69,7 +91,9 @@ export class HeadlessScreen {
   /** The screen with at most `scrollback` lines above it (all by default). */
   capture(scrollback?: number): ScreenCapture {
     return {
-      screen: this.disposed ? '' : this.serializer.serialize(scrollback === undefined ? undefined : { scrollback }),
+      screen: this.disposed
+        ? ''
+        : this.serializer.serialize(scrollback === undefined ? undefined : { scrollback }) + (this.mouseEncoding ? `\x1b[?${this.mouseEncoding}h` : ''),
       pending: this.modeTail ? [...this.queue, this.modeTail] : [...this.queue],
       cols: this.term.cols,
       rows: this.term.rows,
