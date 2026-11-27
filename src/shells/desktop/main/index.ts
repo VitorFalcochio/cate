@@ -51,7 +51,7 @@ const log = createLogger('main')
 
 app.setName('Cate')
 // Windows toasts key their click events off the install shortcut's id.
-if (process.platform === 'win32') app.setAppUserModelId('com.cate.app')
+if (process.platform === 'win32') app.setAppUserModelId('com.vitorfalcochio.cate')
 
 const userData = configureUserData()
 // Protocol launches on Windows/Linux arrive in a second process. Keep one
@@ -99,9 +99,12 @@ const registry = new WindowRegistry<BrowserWindow>()
 app.on('browser-window-focus', () => registry.broadcast(C.appAttention, [true]))
 app.on('browser-window-blur', () => registry.broadcast(C.appAttention, [false]))
 
+declare const __SENTRY_DSN__: string
+
 const analytics = createAnalytics({
   dir: userData,
-  enabled: app.isPackaged,
+  // Only a build given a telemetry endpoint (SENTRY_DSN at package time) reports.
+  enabled: app.isPackaged && typeof __SENTRY_DSN__ === 'string' && __SENTRY_DSN__ !== '',
   context,
   installIdPreexisted: () => device.installIdPreexisted(),
   post: (body) => new Promise((resolve) => {

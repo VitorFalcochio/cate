@@ -1,5 +1,5 @@
-appId: com.cate.app
-productName: Cate
+appId: com.vitorfalcochio.cate
+productName: Cate Vitor
 protocols:
   - name: Cate links
     schemes: [cate]
@@ -43,7 +43,7 @@ extraResources:
       - runtime-host*.tgz
 publish:
   provider: github
-  owner: 0-AI-UG
+  owner: VitorFalcochio
   repo: cate
   releaseType: release
 mac:

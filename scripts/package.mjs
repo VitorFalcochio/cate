@@ -8,9 +8,7 @@ const args = process.argv.slice(2)
 const node = process.execPath
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-if (!process.env.SENTRY_DSN) {
-  process.env.SENTRY_DSN = 'https://any@analytics.cero-ai.com/1'
-}
+// Crash reports and usage analytics are off unless SENTRY_DSN is set here.
 
 function run(command, commandArgs, options = {}) {
   return new Promise((resolve, reject) => {
