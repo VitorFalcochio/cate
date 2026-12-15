@@ -55,6 +55,7 @@ beforeEach(() => {
     conversationStamp: async () => null,
     onStep: () => () => {},
     onConversationReset: () => () => {},
+    recentSessions: async () => [], resumeSession: async () => {},
     dispose: () => {},
   }))
   ports = {

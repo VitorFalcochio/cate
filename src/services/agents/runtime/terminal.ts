@@ -5,6 +5,7 @@
 // persists them (`agents/stamps.json`); a restored panel's restore launch
 // types the stamped session's resume command back.
 
+import { RpcError } from '@kernel/rpc/contract'
 import { createJsonStateFile } from '@kernel/state/node'
 import { TERMINAL_RESTORE_LAUNCH } from '@services/terminal/contract'
 import type { TerminalService } from '@services/terminal/runtime'
@@ -108,6 +109,8 @@ interface TerminalInfo {
 const SUBMIT_CONFIRM_MS = 10_000
 /** Between two interrupt keys (opencode's second Esc confirms the first). */
 const INTERRUPT_KEY_GAP_MS = 500
+/** How many past sessions a panel offers to resume. */
+const RECENT_SESSIONS_LIMIT = 12
 
 export function createTerminalAgents(agents: AgentsBase, terminal: AgentTerminalService, options: TerminalAgentsOptions): TerminalAgents {
   const { hooks, presence, promptContext, document, notifications } = agents
@@ -451,9 +454,41 @@ export function createTerminalAgents(agents: AgentsBase, terminal: AgentTerminal
     const timer = setTimeout(() => done(false), SUBMIT_CONFIRM_MS)
   })
 
+  /** A panel's live terminal and the folder its shell is in now. */
+  const panelFolder = async (panelId: string): Promise<{ terminalId: string; cwd: string }> => {
+    const terminalId = liveTerminal(panelId)
+    if (!terminalId) throw new RpcError('gone', 'This terminal is not running.')
+    const cwd = await terminal.cwd(terminalId).catch(() => null) ?? terminals.get(terminalId)?.cwd
+    if (!cwd) throw new RpcError('gone', 'This terminal is not running.')
+    return { terminalId, cwd }
+  }
+
   return {
     state,
     panelIds: () => panelTerminal.keys(),
+    async recentSessions(panelId) {
+      const { cwd } = await panelFolder(panelId)
+      return hooks.recentSessions(cwd, RECENT_SESSIONS_LIMIT)
+    },
+    async resumeSession(panelId, agentId, sessionId) {
+      const { terminalId, cwd } = await panelFolder(panelId)
+      if (status.present(terminalId)) throw new RpcError('rejected', 'An agent is already running in this terminal.')
+      if (terminal.statuses()[terminalId]?.activity.type !== 'idle') {
+        throw new RpcError('rejected', 'This terminal is running a command: resume a session from its shell prompt.')
+      }
+      // Only a session this folder's own list offers: the person picked it
+      // from there, so nothing is guessed and no id is typed unchecked.
+      const listed = await hooks.recentSessions(cwd, RECENT_SESSIONS_LIMIT)
+      if (!listed.some((session) => session.agentId === agentId && session.sessionId === sessionId)) {
+        throw new RpcError('gone', 'That session is not among the recent sessions of this folder.')
+      }
+      const command = resumeCommandForAgent(agentId, sessionId)
+      if (!command) throw new RpcError('rejected', `${AGENT_DEFS[agentId].displayName} cannot resume a session by id.`)
+      // Stamped now: a CLI may name its session to its hooks only after a
+      // prompt (Codex) or never on a resume (agy).
+      stampsFile.update((all) => ({ ...all, [panelId]: { agentId, sessionId, cwd, binding: bindingOf(document.panel(panelId)) } }))
+      terminal.write(terminalId, command + '\r')
+    },
     async send(panelId, prompt, attachments = []): Promise<AgentSendResult> {
       const terminalId = liveTerminal(panelId)
       if (!terminalId || !status.present(terminalId)) return { ok: false, error: 'agent-not-running' }

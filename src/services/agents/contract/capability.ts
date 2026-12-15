@@ -1,7 +1,7 @@
 import { channelStream, defineCapability, method } from '@kernel/rpc/contract'
 import type { AgentConversation, AgentConversationChange } from './conversation'
 import type { AgentHookAgentState } from './hooks'
-import type { PanelAgentState } from './session'
+import type { AgentRecentSession, PanelAgentState } from './session'
 import type { AgentId } from './registry'
 import type { AgentTypeInfo } from './launch'
 import type { AgentAvailability, AgentSetupSnapshot, AgentSetupOperation } from './setup'
@@ -70,6 +70,12 @@ export const agentsCapability = defineCapability('agents', {
      *  the composer); null when there is none. */
     withdraw: method<{ panelId: string; promptId: string }, { prompt: string; attachments: string[] }>({ mutates: true }),
     interrupt: method<{ panelId: string }, { ok: true }>({ mutates: true }),
+    /** Past sessions of every agent CLI in the folder of a terminal panel,
+     *  newest first, for the person to pick one to resume. */
+    recentSessions: method<{ panelId: string }, AgentRecentSession[]>({ timeoutMs: 20_000 }),
+    /** Types the resume command of a session `recentSessions` listed into the
+     *  panel's idle shell, and stamps it for restore: the person picked it. */
+    resumeSession: method<{ panelId: string; agentId: AgentId; sessionId: string }, { ok: true }>({ mutates: true, timeoutMs: 20_000 }),
     /** The agent CLIs' usage in this workspace for a window, totalled per
      *  agent, model and period (a cold 90-day scan reads every transcript
      *  on the machine). */

@@ -1,8 +1,8 @@
 import path from 'node:path'
 import type { AgentConversationMessage } from '../../contract'
 import { recordedCost, tokenCount, totalTokens } from '../usage/records'
-import { isoTimestamp, withReadOnlySqlite } from './storeFiles'
-import type { AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageRecord } from './types'
+import { SAFE_SESSION_ID, isoTimestamp, sameFolder, withReadOnlySqlite } from './storeFiles'
+import type { AgentRecentQuery, AgentRecentSessionEntry, AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageRecord } from './types'
 
 function databasePath(homeDir: string): string {
   return path.join(homeDir, '.local', 'share', 'opencode', 'opencode.db')
@@ -165,4 +165,19 @@ const openCodeUsage: AgentUsage = {
   },
 }
 
-export const openCodeSessionStore: AgentSessionStore = { title, conversation, files, usage: openCodeUsage }
+/** OpenCode's session table: top-level, unarchived sessions in exactly
+ *  `cwd`, newest first (child sessions are its subagents). */
+async function recent({ cwd, homeDir, limit }: AgentRecentQuery): Promise<AgentRecentSessionEntry[]> {
+  const rows = await withReadOnlySqlite(databasePath(homeDir), (database) =>
+    database.prepare(`SELECT id, directory, title, time_updated FROM session
+      WHERE parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 500`).all() as Array<Record<string, unknown>>)
+  const out: AgentRecentSessionEntry[] = []
+  for (const row of rows ?? []) {
+    if (out.length >= limit) break
+    if (typeof row.id !== 'string' || !SAFE_SESSION_ID.test(row.id) || typeof row.directory !== 'string' || !sameFolder(row.directory, cwd)) continue
+    out.push({ sessionId: row.id, title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null, updatedAt: isoTimestamp(row.time_updated) ?? null })
+  }
+  return out
+}
+
+export const openCodeSessionStore: AgentSessionStore = { title, conversation, files, recent, usage: openCodeUsage }

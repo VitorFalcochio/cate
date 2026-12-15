@@ -27,6 +27,7 @@ function fakeTerminals() {
     conversationStamp: async () => null,
     onStep: () => () => {},
     onConversationReset: () => () => {},
+    recentSessions: async () => [], resumeSession: async () => {},
     dispose: () => {},
     onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   }

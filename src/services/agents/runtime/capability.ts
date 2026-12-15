@@ -22,6 +22,15 @@ export function agentsCapabilityImpl(agents: AgentsCore, starter: AgentStarter, 
     send: ({ panelId, prompt, attachments }) => sendToAgent(agents, starter, panelId, prompt, attachments),
     withdraw: ({ panelId, promptId }) => withdrawFromAgent(agents, starter, panelId, promptId),
     interrupt: ({ panelId }) => interruptAgent(agents, panelId),
+    recentSessions: ({ panelId }) => {
+      agents.trust.requireTrusted()
+      return agents.terminals.recentSessions(panelId)
+    },
+    resumeSession: async ({ panelId, agentId, sessionId }) => {
+      agents.trust.requireTrusted()
+      await agents.terminals.resumeSession(panelId, agentId, sessionId)
+      return { ok: true as const }
+    },
     inspectHooks: ({ cwd }) => agents.inspectHooks(cwd),
     panel: ({ panelId }) => agents.panel(panelId),
     previewContext: ({ panelId }) => agents.promptContext.peek(panelId, agents.panel(panelId)?.agentId ?? null),

@@ -14,6 +14,8 @@ import type {
   AgentChangesSnapshot,
   AgentConversationMessage,
   AgentPrompt,
+  AgentRecentSession,
+  AgentId,
   AgentHookAgentState,
   AgentHookConfig,
   AgentSendResult,
@@ -85,6 +87,12 @@ export interface AgentsBase {
 
 /** What the core asks of the terminal agents. */
 export interface AgentTerminals extends AgentPanelSource {
+  /** Past sessions of every agent CLI in the folder of a panel's live
+   *  terminal, newest first. */
+  recentSessions(panelId: string): Promise<AgentRecentSession[]>
+  /** Types a listed session's resume command into the panel's idle shell and
+   *  stamps it for restore. */
+  resumeSession(panelId: string, agentId: AgentId, sessionId: string): Promise<void>
   /** Submits a prompt as the user would, with files that go with it. */
   send(panelId: string, prompt: string, attachments?: readonly string[]): Promise<AgentSendResult>
   /** Stops the agent's turn as the person would (Esc, Ctrl-C). */

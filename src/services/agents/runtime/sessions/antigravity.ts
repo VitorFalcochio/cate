@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { AgentConversationMessage } from '../../contract'
-import { SAFE_SESSION_ID, exists, forEachJsonlRecord, isoTimestamp, object } from './storeFiles'
-import type { AgentSessionContext, AgentSessionStore, AgentUsage } from './types'
+import { SAFE_SESSION_ID, exists, forEachJsonlRecord, isoTimestamp, object, sameFolder } from './storeFiles'
+import type { AgentRecentQuery, AgentRecentSessionEntry, AgentSessionContext, AgentSessionStore, AgentUsage } from './types'
 
 /**
  * Antigravity CLI (agy 1.5) keeps each conversation under
@@ -19,15 +20,48 @@ function transcriptFile({ session, homeDir }: AgentSessionContext): string | nul
   return path.join(cliRoot(homeDir), 'brain', sessionId, '.system_generated', 'logs', 'transcript_full.jsonl')
 }
 
-async function title({ session, homeDir }: AgentSessionContext): Promise<string | null> {
+/** Each conversation's metadata entry, by id: agy 1.5.31 nests them under
+ *  `conversations`; older builds kept them at the top level. */
+async function metadataEntries(homeDir: string): Promise<Record<string, unknown> | null> {
   try {
-    const metadata = JSON.parse(await readFile(path.join(cliRoot(homeDir), 'cache', 'conversation_metadata.json'), 'utf8')) as unknown
-    const value = object(object(object(metadata)?.[session.sessionId])?.summary)?.Title
-    return typeof value === 'string' && value.trim() ? value : null
+    const metadata = object(JSON.parse(await readFile(path.join(cliRoot(homeDir), 'cache', 'conversation_metadata.json'), 'utf8')))
+    return object(metadata?.conversations) ?? metadata ?? null
   } catch {
     // Not written yet, or agy is rewriting it; the title tracker retries.
     return null
   }
+}
+
+async function title({ session, homeDir }: AgentSessionContext): Promise<string | null> {
+  const value = object(object((await metadataEntries(homeDir))?.[session.sessionId])?.summary)?.Title
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+const folderOf = (uri: unknown): string | null => {
+  if (typeof uri !== 'string' || !uri.startsWith('file:')) return null
+  try {
+    return fileURLToPath(uri)
+  } catch {
+    return null
+  }
+}
+
+/** The conversations whose workspace is exactly `cwd`, newest first, from
+ *  the metadata agy's own conversation picker reads. */
+async function recent({ cwd, homeDir, limit }: AgentRecentQuery): Promise<AgentRecentSessionEntry[]> {
+  const entries = await metadataEntries(homeDir)
+  if (!entries) return []
+  const out: Array<AgentRecentSessionEntry & { at: number }> = []
+  for (const [sessionId, value] of Object.entries(entries)) {
+    const summary = object(object(value)?.summary)
+    if (!summary || !SAFE_SESSION_ID.test(sessionId) || summary.Archived === true || summary.Internal === true) continue
+    const folders = Array.isArray(summary.WorkspaceURIs) ? summary.WorkspaceURIs.map(folderOf) : []
+    if (!folders.some((folder) => folder !== null && sameFolder(folder, cwd))) continue
+    const named = [summary.Title, summary.Preview].find((text): text is string => typeof text === 'string' && text.trim() !== '')
+    const updatedAt = isoTimestamp(summary.UpdatedAt) ?? null
+    out.push({ sessionId, title: named?.trim() ?? null, updatedAt, at: updatedAt ? Date.parse(updatedAt) : 0 })
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, limit).map(({ at: _at, ...entry }) => entry)
 }
 
 /** A user step wraps the typed prompt in <USER_REQUEST> next to metadata the
@@ -80,4 +114,4 @@ const antigravityUsage: AgentUsage = {
   },
 }
 
-export const antigravitySessionStore: AgentSessionStore = { title, conversation, files, usage: antigravityUsage }
+export const antigravitySessionStore: AgentSessionStore = { title, conversation, files, recent, usage: antigravityUsage }

@@ -1782,6 +1782,13 @@ Owns the agent vocabulary of section 2. All of it runs in the runtime.
     was taken in: a restored terminal panel spawns with the terminal
     service's restore launch, which the terminal agents resolve to the
     stamped session's resume command;
+  - resume by hand (`agents.recentSessions` / `agents.resumeSession`): each
+    session store may list the CLI's own sessions that ran in exactly a
+    folder, newest first, as its own resume picker would. The desktop shows
+    them over a terminal no agent runs in; the person picks one, and the
+    runtime types its resume command into the idle shell and stamps it.
+    Only a session that folder's list offers is resumed, and only the
+    person's pick stamps one: the list never selects a session itself;
   - live conversations (the `conversation` channel): one watch per panel
     reads the conversation together with the agent's state, so a turn that
     ended goes out with its reply; it looks again on every state change and

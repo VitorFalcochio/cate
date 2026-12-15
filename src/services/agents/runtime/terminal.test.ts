@@ -293,6 +293,41 @@ describe('terminal agents', () => {
     expect(await restore()).toEqual({})
   })
 
+  it('resumes a session the person picked from the folder list into the idle shell, and stamps it', async () => {
+    const recent = vi.spyOn(agents.hooks, 'recentSessions').mockResolvedValue([
+      { agentId: 'codex', sessionId: 'sess-9', title: 'Fix login', updatedAt: null },
+    ])
+    let activity: { type: 'idle' } | { type: 'running'; processName: string } = { type: 'running', processName: 'npm' }
+    terminal.service.statuses = () => ({ 'pty-1': { activity } }) as unknown as ReturnType<AgentTerminalService['statuses']>
+    const restore = () => terminal.intents.get(TERMINAL_RESTORE_LAUNCH.kind)!(undefined, { cwd: root, panelId: 'term' })
+
+    await expect(agentTerminals.recentSessions('term')).rejects.toThrow('not running')
+    await terminal.spawn({ terminalId: 'pty-1', panelId: 'term', cwd: root })
+    expect(await agentTerminals.recentSessions('term')).toEqual([{ agentId: 'codex', sessionId: 'sess-9', title: 'Fix login', updatedAt: null }])
+    // The folder is the one the shell is in now.
+    expect(recent).toHaveBeenCalledWith('/fallback-cwd', expect.any(Number))
+
+    await expect(agentTerminals.resumeSession('term', 'codex', 'sess-9')).rejects.toThrow('running a command')
+    activity = { type: 'idle' }
+    await expect(agentTerminals.resumeSession('term', 'codex', 'not-listed')).rejects.toThrow('not among the recent sessions')
+    await expect(agentTerminals.resumeSession('term', 'claude-code', 'sess-9')).rejects.toThrow('not among the recent sessions')
+    expect(terminal.writes).toEqual([])
+
+    await agentTerminals.resumeSession('term', 'codex', 'sess-9')
+    expect(terminal.writes).toEqual([{ id: 'pty-1', data: 'codex resume sess-9\r' }])
+    expect(await restore()).toEqual({ input: 'codex resume sess-9' })
+  })
+
+  it('refuses to resume a session over an agent already running in the panel', async () => {
+    vi.spyOn(agents.hooks, 'recentSessions').mockResolvedValue([{ agentId: 'codex', sessionId: 'sess-9', title: null, updatedAt: null }])
+    terminal.service.statuses = () => ({ 'pty-1': { activity: { type: 'idle' } } }) as unknown as ReturnType<AgentTerminalService['statuses']>
+    const env = await terminal.spawn({ terminalId: 'pty-1', panelId: 'term', cwd: root })
+    await post(env, 'claude-code', { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: root })
+    terminal.scan('pty-1', 'term', 'claude')
+    await vi.waitFor(() => expect(agents.panels.state('term')?.present).toBe(true))
+    await expect(agentTerminals.resumeSession('term', 'codex', 'sess-9')).rejects.toThrow('already running')
+  })
+
   it('resolves a start launch to the canonical argv', async () => {
     expect(await terminal.intents.get(AGENT_LAUNCH.start)!({ agentId: 'opencode', prompt: 'Fix it' }, { cwd: root, panelId: 'w' }))
       .toEqual({ command: { executable: 'opencode', args: ['--prompt', 'Complete this coding task:\n\nFix it'] } })

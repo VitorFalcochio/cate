@@ -56,6 +56,7 @@ import {
   type AgentHookSpec,
   type AgentConversationMessage,
   type AgentId,
+  type AgentRecentSession,
   type AgentSessionLocator,
   type AgentToolCall,
   type HookInjectionContext,
@@ -115,6 +116,9 @@ export interface AgentHooks {
   /** Best-effort identity from one exact process's open transcript files.
    *  Supplies no lifecycle state and never scans for a recent session. */
   identifyProcessSession(agentId: AgentId, pid: number): Promise<AgentSessionLocator | null>
+  /** Every agent CLI's own sessions that ran in exactly `cwd`, newest first,
+   *  at most `limit`: a list for the person to pick from, never a pick. */
+  recentSessions(cwd: string, limit: number): Promise<AgentRecentSession[]>
   /** Read the CLI's visible conversation from its own store on this host. */
   readConversation(session: AgentSessionLocator): Promise<AgentConversationMessage[] | null>
   /** Changes whenever the session's conversation may have (its store files'
@@ -845,6 +849,16 @@ export function createAgentHooks(deps: AgentHooksDeps): AgentHooks {
     async identifyProcessSession(agentId, pid) {
       const identify = sessionStores[agentId]?.processSession
       return identify ? identify(await processFiles(pid), homeDir).catch(() => null) : null
+    },
+
+    async recentSessions(cwd, limit) {
+      const lists = await Promise.all(AGENTS.map(async (agent) => {
+        const recent = sessionStores[agent.id]?.recent
+        const entries = recent ? await recent({ cwd, homeDir, limit }).catch(() => []) : []
+        return entries.map((entry) => ({ agentId: agent.id, ...entry }))
+      }))
+      const at = (session: AgentRecentSession): number => session.updatedAt ? Date.parse(session.updatedAt) || 0 : 0
+      return lists.flat().sort((a, b) => at(b) - at(a)).slice(0, limit)
     },
 
     async readConversation(session) {

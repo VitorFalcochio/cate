@@ -19,7 +19,7 @@ export {
   useAgentInfoByPanel,
 } from './useAgentPanels'
 export { AwaitingIndicator } from './indicators'
-export { useAgentPanelDecorations, AgentChangesOverlay, AgentHooksOffOverlay } from './panelDecorations'
+export { useAgentPanelDecorations, AgentChangesOverlay, AgentHooksOffOverlay, AgentResumeOverlay } from './panelDecorations'
 export { AgentChangesPill } from './AgentChangesPill'
 export { agentContextPreview, useAgentContextTransport } from './contextTransport'
 export { setAgentChangesOpener, type AgentChangesOpener, type AgentChangesRequest } from './changesOpener'

@@ -27,7 +27,7 @@ import {
   type SpawnFlyoutProps,
   type SpawnMenu,
 } from '../../client/layout/canvas'
-import { AgentChangesOverlay, AgentHooksOffOverlay, AgentMark, AgentSpawnFlyout, UsageOverview, agentContextPreview, useAgentContextTransport, useAgentPanelDecorations } from '../../services/agents'
+import { AgentChangesOverlay, AgentHooksOffOverlay, AgentMark, AgentResumeOverlay, AgentSpawnFlyout, UsageOverview, agentContextPreview, useAgentContextTransport, useAgentPanelDecorations } from '../../services/agents'
 import { SkillsDialog } from '../../workspace/skills'
 import { useWorkspaceList } from '../../client/workspaces'
 import { clientApp } from '../app'
@@ -215,6 +215,7 @@ export function registerWorkspaceViews(): () => void {
     registerPanelChromeOverlay(RelationToggle),
     registerPanelChromeOverlay(AgentChangesOverlay),
     registerPanelChromeOverlay(AgentHooksOffOverlay),
+    registerPanelChromeOverlay(AgentResumeOverlay),
     registerCanvasToolbarItem({ id: 'worktrees', group: 'tools', order: 10, Component: WorktreeToolbarItem }),
     registerSpawnFlyout({ panelType: 'terminal', Component: AgentTerminalFlyout }),
     registerSpawnMenu(agentTerminalMenu),

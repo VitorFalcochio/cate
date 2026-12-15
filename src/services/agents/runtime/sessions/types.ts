@@ -1,4 +1,4 @@
-import type { AgentConversationMessage, AgentSessionLocator, UsageAgentLimits, UsageTokenTotals } from '../../contract'
+import type { AgentConversationMessage, AgentRecentSession, AgentSessionLocator, UsageAgentLimits, UsageTokenTotals } from '../../contract'
 import type { AgentId } from '../../contract'
 
 export type { AgentSessionLocator }
@@ -23,9 +23,22 @@ export interface AgentSessionStore {
   /** Identify a session from files held open by this exact CLI process. Never
    *  choose a session by cwd, recency, or a directory scan. */
   processSession?(files: string[], homeDir: string): Promise<AgentSessionLocator | null>
+  /** The CLI's own sessions that ran in exactly `cwd`, newest first, at most
+   *  `limit`: the list a person picks from to resume one by hand (never a
+   *  pick made for them). Best-effort; an unreadable store lists none. */
+  recent?(query: AgentRecentQuery): Promise<AgentRecentSessionEntry[]>
   /** Where the CLI records token usage and how to read it. */
   usage: AgentUsage
 }
+
+export interface AgentRecentQuery {
+  cwd: string
+  homeDir: string
+  limit: number
+}
+
+/** One listed session, as `AgentRecentSession` without its agent. */
+export type AgentRecentSessionEntry = Omit<AgentRecentSession, 'agentId'>
 
 /** One response's tokens as the CLI recorded them. */
 export interface AgentUsageRecord {

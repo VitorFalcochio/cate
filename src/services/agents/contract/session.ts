@@ -17,6 +17,17 @@ export interface AgentSession {
   worktreeId?: string
 }
 
+/** A past session of an agent CLI in a panel's folder, as the CLI's own store
+ *  lists it: what the person picks from to resume one by hand. */
+export interface AgentRecentSession {
+  agentId: AgentId
+  sessionId: string
+  /** The title the CLI shows for it, else its first prompt; null if neither. */
+  title: string | null
+  /** When it last changed (ISO), or null when the store does not say. */
+  updatedAt: string | null
+}
+
 /** Whether relation context reaches an agent (a CLI without a prompt
  *  context hook cannot take it). What would go is the runtime's preview
  *  (`agents.previewContext`). */

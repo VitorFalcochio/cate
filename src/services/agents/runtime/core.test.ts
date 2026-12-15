@@ -18,6 +18,7 @@ it('keeps the latest source title after rename, close and restart, including con
     send: async () => ({ ok: true }), interrupt: async () => ({ ok: true }),
     conversation: async () => null, conversationStamp: async () => null,
     onStep: () => () => {}, onConversationReset: () => () => {}, dispose() {},
+    recentSessions: async () => [], resumeSession: async () => {},
   }
   const deps: AgentsCoreDeps = {
     root: '/repo', agentsDir: directory,

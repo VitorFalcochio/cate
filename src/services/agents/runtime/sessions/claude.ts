@@ -1,9 +1,10 @@
+import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { AgentConversationMessage, UsageAgentLimits, UsageLimitWindow } from '../../contract'
 import { isoInstant, parseJsonLine, recordedCost, tokenCount } from '../usage/records'
 import { WEEK_WINDOW_MINS, SESSION_WINDOW_MINS, clampPercent, probeJsonLines, sortLimitWindows } from '../usage/probe'
-import { SAFE_SESSION_ID, exists, findInWorkspaceBuckets, forEachJsonlRecord, isoTimestamp, object } from './storeFiles'
-import type { AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageLineParser, AgentUsageRecord } from './types'
+import { SAFE_SESSION_ID, exists, findInWorkspaceBuckets, forEachJsonlRecord, forEachLeadingJsonlRecord, isoTimestamp, object } from './storeFiles'
+import type { AgentRecentQuery, AgentRecentSessionEntry, AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageLineParser, AgentUsageRecord } from './types'
 
 const MAX_SLUG_LENGTH = 200
 
@@ -232,4 +233,43 @@ const claudeUsage: AgentUsage = {
   },
 }
 
-export const claudeSessionStore: AgentSessionStore = { title, conversation, files, usage: claudeUsage }
+/** The sessions in the cwd's own project dir (as Claude's /resume lists
+ *  them), newest first; a session with no typed prompt is skipped. */
+async function recent({ cwd, homeDir, limit }: AgentRecentQuery): Promise<AgentRecentSessionEntry[]> {
+  const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  if (slug.length > MAX_SLUG_LENGTH) return []
+  const dir = path.join(homeDir, '.claude', 'projects', slug)
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch {
+    return []
+  }
+  const dated = await Promise.all(names
+    .filter((name) => name.endsWith('.jsonl') && SAFE_SESSION_ID.test(name.slice(0, -'.jsonl'.length)))
+    .map(async (name) => {
+      try {
+        return { name, mtimeMs: (await stat(path.join(dir, name))).mtimeMs }
+      } catch {
+        return null
+      }
+    }))
+  const out: AgentRecentSessionEntry[] = []
+  for (const entry of dated.filter((value) => value !== null).sort((a, b) => b.mtimeMs - a.mtimeMs)) {
+    if (out.length >= limit) break
+    const sessionId = entry.name.slice(0, -'.jsonl'.length)
+    const transcriptPath = path.join(dir, entry.name)
+    let prompt: string | null = null
+    await forEachLeadingJsonlRecord(transcriptPath, (record) => {
+      if (record.type !== 'user') return
+      prompt = userText(record)
+      return prompt !== null
+    })
+    if (prompt === null) continue
+    const named = await title({ session: { agentId: 'claude-code', sessionId, cwd, transcriptPath }, homeDir })
+    out.push({ sessionId, title: named ?? prompt, updatedAt: new Date(entry.mtimeMs).toISOString() })
+  }
+  return out
+}
+
+export const claudeSessionStore: AgentSessionStore = { title, conversation, files, recent, usage: claudeUsage }

@@ -105,6 +105,42 @@ export async function withReadOnlySqlite<T>(
   }
 }
 
+/** Whether two absolute paths name the same folder: resolved, without a
+ *  trailing separator, and case-insensitive where the file system is. */
+export function sameFolder(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  const pathApi = platform === 'win32' ? path.win32 : path.posix
+  const norm = (value: string): string => {
+    // Windows' extended-length prefix (`\\?\C:\...`) names the same path.
+    const resolved = pathApi.resolve(platform === 'win32' ? value.replace(/^\\\\\?\\/, '') : value)
+    const trimmed = resolved.length > 1 && /[\\/]$/.test(resolved) && !/^[A-Za-z]:[\\/]$/.test(resolved) ? resolved.slice(0, -1) : resolved
+    return platform === 'win32' || platform === 'darwin' ? trimmed.toLowerCase() : trimmed
+  }
+  return norm(a) === norm(b)
+}
+
+/** Visit the complete JSON records within the first `maxBytes` of a JSONL
+ *  file, until `visit` returns true. For what a CLI writes at a session's
+ *  start (its first prompt) without reading a long transcript whole. */
+export async function forEachLeadingJsonlRecord(
+  file: string,
+  visit: (record: Record<string, unknown>) => boolean | void,
+  maxBytes = 256 * 1024,
+): Promise<void> {
+  const input = createReadStream(file, { encoding: 'utf8', start: 0, end: maxBytes - 1 })
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of lines) {
+      if (!line) continue
+      let record: unknown
+      try { record = JSON.parse(line) } catch { continue }
+      if (record && typeof record === 'object' && !Array.isArray(record) && visit(record as Record<string, unknown>) === true) return
+    }
+  } catch { /* unreadable: no records */ } finally {
+    lines.close()
+    input.destroy()
+  }
+}
+
 /** Epoch milliseconds or seconds (or an ISO string) as an ISO timestamp. */
 export function isoTimestamp(value: unknown): string | undefined {
   if (typeof value === 'string') {

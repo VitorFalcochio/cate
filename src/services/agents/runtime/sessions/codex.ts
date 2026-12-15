@@ -3,8 +3,8 @@ import path from 'node:path'
 import type { AgentConversationMessage, UsageAgentLimits, UsageLimitWindow } from '../../contract'
 import { isoInstant, parseJsonLine, tokenCount, totalTokens, totalsFromInclusiveInput } from '../usage/records'
 import { MONTH_WINDOW_MINS, SESSION_WINDOW_MINS, WEEK_WINDOW_MINS, clampPercent, probeJsonLines, sortLimitWindows } from '../usage/probe'
-import { SAFE_SESSION_ID, exists, forEachJsonlRecord, isoTimestamp, object, withReadOnlySqlite } from './storeFiles'
-import type { AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageLineParser, AgentUsageRecord } from './types'
+import { SAFE_SESSION_ID, exists, forEachJsonlRecord, isoTimestamp, object, sameFolder, withReadOnlySqlite } from './storeFiles'
+import type { AgentRecentQuery, AgentRecentSessionEntry, AgentSessionContext, AgentSessionStore, AgentUsage, AgentUsageLineParser, AgentUsageRecord } from './types'
 
 interface CodexSessionIndexEntry {
   id: string
@@ -336,4 +336,21 @@ const codexUsage: AgentUsage = {
   },
 }
 
-export const codexSessionStore: AgentSessionStore = { title, conversation, files, processSession, usage: codexUsage }
+/** Codex's thread index (`state_5.sqlite`, as its own resume picker reads
+ *  it): unarchived threads a person started, in exactly `cwd`, newest first.
+ *  Subagent threads carry a JSON source and are left out. */
+async function recent({ cwd, homeDir, limit }: AgentRecentQuery): Promise<AgentRecentSessionEntry[]> {
+  const rows = await withReadOnlySqlite(path.join(homeDir, '.codex', 'state_5.sqlite'), (database) =>
+    database.prepare(`SELECT id, cwd, title, first_user_message, updated_at FROM threads
+      WHERE archived = 0 AND source NOT LIKE '{%' ORDER BY updated_at DESC LIMIT 500`).all() as Array<Record<string, unknown>>)
+  const out: AgentRecentSessionEntry[] = []
+  for (const row of rows ?? []) {
+    if (out.length >= limit) break
+    if (typeof row.id !== 'string' || !SAFE_SESSION_ID.test(row.id) || typeof row.cwd !== 'string' || !sameFolder(row.cwd, cwd)) continue
+    const named = [row.title, row.first_user_message].find((value): value is string => typeof value === 'string' && value.trim() !== '')
+    out.push({ sessionId: row.id, title: named?.trim() ?? null, updatedAt: isoTimestamp(row.updated_at) ?? null })
+  }
+  return out
+}
+
+export const codexSessionStore: AgentSessionStore = { title, conversation, files, processSession, recent, usage: codexUsage }
